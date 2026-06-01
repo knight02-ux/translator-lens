@@ -11,7 +11,7 @@ Translator Lens is a Windows desktop app for screen-text translation. It behaves
 - No OpenAI API key is required.
 - Local runtime can use offline OCR/translation, but online no-key translation is allowed for better accuracy.
 - App can be launched from Windows Explorer with `launch_translator_lens.bat`.
-- A PyInstaller build script should produce `dist\TranslatorLens\TranslatorLens.exe`.
+- A PyInstaller build script should produce a portable single-file executable at `dist\TranslatorLensPortable.exe`.
 
 ## Core user workflow
 1. Launch the app with `uv run translator-lens` or by double-clicking `launch_translator_lens.bat`.
@@ -64,6 +64,7 @@ Translator Lens is a Windows desktop app for screen-text translation. It behaves
 - White patch placement is approximate and depends on OCR block geometry.
 - The `.exe` build is provided through PyInstaller, not a full installer.
 - Click-through overlay behavior is best-effort via Windows layered-window flags.
+- The portable executable is expected to be large because it bundles OCR and native runtime dependencies.
 
 ## Verification expectations
 - Unit tests for language mapping, traineddata detection, OCR block grouping, RapidOCR cleanup, duplicate translation caching, translator behavior, overlay patch layout, launcher/build scripts, capture geometry, and capture hide/restore behavior.

@@ -84,7 +84,7 @@ Place them in:
 C:\Program Files\Tesseract-OCR\tessdata
 ```
 
-## Build Windows EXE
+## Portable Single-File App
 
 From this folder:
 
@@ -92,13 +92,13 @@ From this folder:
 build_translator_lens_exe.bat
 ```
 
-The executable is produced at:
+The portable executable is produced at:
 
 ```text
-dist\TranslatorLens\TranslatorLens.exe
+dist\TranslatorLensPortable.exe
 ```
 
-Build outputs are intentionally ignored by git.
+This is a single-file Windows app bundle. It is large because it includes Python, RapidOCR, ONNX Runtime, OpenCV, and translation dependencies. Build outputs are intentionally ignored by git.
 
 ## Troubleshooting
 

@@ -12,12 +12,8 @@ if errorlevel 1 (
 uv run pyinstaller ^
   --noconfirm ^
   --clean ^
-  --windowed ^
-  --name TranslatorLens ^
-  --paths src ^
-  --collect-all argostranslate ^
-  src\translator_lens\__main__.py
+  TranslatorLens.spec
 
 echo.
-echo Build output: dist\TranslatorLens\TranslatorLens.exe
+echo Portable build output: dist\TranslatorLensPortable.exe
 pause

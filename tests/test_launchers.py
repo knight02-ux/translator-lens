@@ -16,5 +16,13 @@ def test_pyinstaller_build_script_exists() -> None:
     content = builder.read_text(encoding="utf-8")
 
     assert "pyinstaller" in content
-    assert "--windowed" in content
-    assert "TranslatorLens" in content
+    assert "TranslatorLens.spec" in content
+    assert "TranslatorLensPortable.exe" in content
+
+
+def test_pyinstaller_spec_builds_portable_windowed_exe() -> None:
+    spec = (ROOT / "TranslatorLens.spec").read_text(encoding="utf-8")
+
+    assert 'name="TranslatorLensPortable"' in spec
+    assert "console=False" in spec
+    assert "rapidocr_onnxruntime" in spec
