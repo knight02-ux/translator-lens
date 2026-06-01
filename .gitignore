@@ -1,0 +1,9 @@
+.pytest_cache/
+.venv/
+__pycache__/
+*.py[cod]
+
+build/
+dist/
+
+translation_pre_*preview.png
