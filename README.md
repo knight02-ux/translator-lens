@@ -8,7 +8,7 @@ Version: `1.0.0`
 
 - One resizable always-on-top Windows window with controls above the capture area.
 - Manual scan flow: resize over the target text, press **Translate**, then review the overlay.
-- OCR with RapidOCR by default, with Tesseract as a final fallback.
+- Adaptive OCR with RapidOCR plus Tesseract fallback/candidate scoring.
 - Online no-key translation through Google web translation via `deep-translator`.
 - Optional offline translation through Argos Translate models.
 - Source-language dropdown with Auto Detect and common OCR/translation languages.
@@ -46,16 +46,38 @@ The app briefly hides itself during capture so it does not OCR its own border, c
 
 ## Translation Modes
 
-Default mode:
+Adaptive OCR mode:
 
 - RapidOCR detects text and rough text regions.
+- Tesseract is also tried when useful language data is installed.
+- The app scores OCR candidates from multiple preprocessing passes and keeps the best result.
+- Auto Detect can tag Japanese or Spanish text blocks so translation uses the right source language.
 - Google web translation translates detected text.
 - This requires network access, but no application API key.
+
+Spanish mode:
+
+- Spanish uses RapidOCR when available.
+- If `spa.traineddata` is installed, Tesseract can contribute Spanish-specific OCR candidates.
+- If `spa.traineddata` is missing but `eng.traineddata` is installed, English Tesseract OCR remains a fallback for Latin text.
+- Click **Install OCR Data** while Spanish is selected to download `spa.traineddata` into the app's local data folder.
+
+Japanese mode:
+
+- **Japanese Horizontal** and **Japanese Vertical Manga** use Tesseract, not RapidOCR.
+- Install `jpn.traineddata` for horizontal Japanese.
+- Install `jpn_vert.traineddata` for vertical manga text.
+- Click **Install OCR Data** while a Japanese source mode is selected to download the required OCR file into the app's local data folder.
+- If those files are missing, the app reports the missing OCR language instead of falling back to poor RapidOCR output.
+
+Important limitation:
+
+- This is a strong local OCR pipeline, not Google's cloud/camera OCR model. Google-level accuracy generally requires large proprietary trained models, camera-specific image enhancement, and large multilingual training data. Translator Lens improves local results with multiple OCR engines, preprocessing, language routing, and cleanup while staying runnable on this Windows project.
 
 Offline fallback:
 
 - Install Tesseract OCR separately if RapidOCR is unavailable or unsuitable.
-- Install Argos language models with **Install Model** for fully offline translation.
+- Install Argos language models with **Install Translation Model** for fully offline translation.
 
 ## Optional Tesseract Setup
 
@@ -71,9 +93,10 @@ Restart your terminal or app so `tesseract.exe` is on `PATH`. If needed, add:
 C:\Program Files\Tesseract-OCR
 ```
 
-For Japanese OCR, install these Tesseract traineddata files:
+For Spanish and Japanese OCR, install these Tesseract traineddata files:
 
 ```text
+spa.traineddata
 jpn.traineddata
 jpn_vert.traineddata
 ```
@@ -104,8 +127,8 @@ This is a single-file Windows app bundle. It is large because it includes Python
 
 - **No OCR text detected**: make the capture area tighter around the source text and try again.
 - **Text is translated oddly**: OCR may have merged or missed letters in stylized fonts. Try a larger capture region or explicit source language.
-- **Tesseract language missing**: install the required `.traineddata` file into the Tesseract `tessdata` folder.
-- **Offline model missing**: click **Install Model** for the selected source and target pair.
+- **Tesseract language missing**: click **Install OCR Data** or install the required `.traineddata` file into the Tesseract `tessdata` folder.
+- **Offline model missing**: click **Install Translation Model** for the selected source and target pair.
 - **Google translation fails**: check network access, or install/use Argos models for offline translation.
 
 ## Project Layout

@@ -16,6 +16,11 @@ class FakeCapture:
         return object()
 
 
+class FakeScaledImage:
+    width = 200
+    height = 120
+
+
 class FakeOcr:
     def __init__(self, text: str = " Hola ") -> None:
         self.text = text
@@ -31,6 +36,25 @@ class FakeOcr:
             OcrTextBlock(
                 text=self.text.strip(),
                 rect=Rect(0, 0, 60, 20),
+                confidence=90,
+                language=lang,
+                orientation=orientation,
+            )
+        ]
+
+
+class MovingFakeOcr(FakeOcr):
+    def __init__(self) -> None:
+        super().__init__("same text")
+        self.calls = 0
+
+    def read_blocks(self, image: object, lang: str = "eng", orientation: str = "horizontal"):
+        self.calls += 1
+        left = 0 if self.calls == 1 else 120
+        return [
+            OcrTextBlock(
+                text="same text",
+                rect=Rect(left, 0, left + 60, 20),
                 confidence=90,
                 language=lang,
                 orientation=orientation,
@@ -136,6 +160,43 @@ def test_overlay_pipeline_reuses_duplicate_translation_without_model_call(tmp_pa
     assert first.overlay_patches[0].text == "Hello"
     assert second.overlay_patches[0].text == "Hello"
     assert second.translated_blocks[0].skipped_duplicate is True
+
+
+def test_overlay_pipeline_reuses_translation_for_same_text_at_new_position(tmp_path) -> None:
+    capture = FakeCapture()
+    translator = FakeTranslator()
+    pipeline = TranslatorLensPipeline(capture, MovingFakeOcr(), translator, HistoryStore(tmp_path / "history.jsonl"))
+
+    pipeline.translate_overlay_region(Rect(0, 0, 220, 80))
+    result = pipeline.translate_overlay_region(Rect(0, 0, 220, 80))
+
+    assert len(translator.requests) == 1
+    assert result.translated_blocks[0].skipped_duplicate is True
+
+
+def test_overlay_pipeline_scales_physical_ocr_coordinates_to_logical_capture(tmp_path) -> None:
+    class ScaledCapture(FakeCapture):
+        def capture(self, rect: Rect) -> object:
+            self.rects.append(rect)
+            return FakeScaledImage()
+
+    class ScaledOcr(FakeOcr):
+        def read_blocks(self, image: object, lang: str = "eng", orientation: str = "horizontal"):
+            return [
+                OcrTextBlock(
+                    text="scaled",
+                    rect=Rect(20, 20, 120, 80),
+                    confidence=90,
+                    language=lang,
+                    orientation=orientation,
+                )
+            ]
+
+    pipeline = TranslatorLensPipeline(ScaledCapture(), ScaledOcr(), FakeTranslator(), HistoryStore(tmp_path / "history.jsonl"))
+
+    result = pipeline.translate_overlay_region(Rect(0, 0, 100, 60))
+
+    assert result.ocr_blocks[0].rect == Rect(10, 10, 60, 40)
 
 
 def test_overlay_pipeline_uses_detected_block_language_for_auto_source(tmp_path) -> None:

@@ -1,6 +1,11 @@
 from translator_lens.geometry import Rect
 from translator_lens.ocr import OcrTextBlock
-from translator_lens.render import TranslatedBlock, _fit_overlay_text, layout_overlay_patches
+from translator_lens.render import (
+    TranslatedBlock,
+    _fit_overlay_text,
+    expand_ocr_blocks_to_bubbles,
+    layout_overlay_patches,
+)
 
 
 def test_overlay_patch_layout_expands_boxes_and_fits_text() -> None:
@@ -51,3 +56,23 @@ def test_overlay_text_fit_shrinks_dense_translation_inside_patch() -> None:
     assert font_size < 12
     assert len(lines) <= 12
     assert max(len(line) for line in lines) <= 26
+
+
+def test_expand_ocr_blocks_to_bubbles_expands_and_merges_lines() -> None:
+    from PIL import Image, ImageDraw
+
+    image = Image.new("RGB", (180, 120), "white")
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((20, 15, 150, 95), outline="black", width=3)
+    blocks = [
+        OcrTextBlock("line one", Rect(55, 35, 95, 50), 92, "es"),
+        OcrTextBlock("line two", Rect(58, 56, 98, 72), 91, "es"),
+    ]
+
+    expanded = expand_ocr_blocks_to_bubbles(image, blocks)
+
+    assert len(expanded) == 1
+    assert expanded[0].rect.left < 45
+    assert expanded[0].rect.right > 110
+    assert "line one" in expanded[0].text
+    assert "line two" in expanded[0].text

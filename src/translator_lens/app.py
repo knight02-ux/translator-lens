@@ -15,19 +15,22 @@ from translator_lens.languages import (
     labels,
     missing_required_ocr_message,
     orientation,
+    tesseract_code,
     translator_code,
 )
 from translator_lens.ocr import (
     NullOcrEngine,
     OcrUnavailableError,
     build_default_ocr_engine,
-    installed_tesseract_languages,
+    clear_tesseract_language_cache,
+    install_tesseract_language_data,
+    installed_tesseract_languages_cached,
 )
 from translator_lens.pipeline import OverlayTranslationResult, TranslatorLensPipeline
 from translator_lens.render import OverlayPatch
 from translator_lens.translation import TranslationUnavailableError, build_default_translator
 
-RESTORE_DELAY_MS = 180
+RESTORE_DELAY_MS = 90
 TRANSPARENT_COLOR = "#ff00ff"
 MIN_WINDOW_WIDTH = 680
 MIN_WINDOW_HEIGHT = 360
@@ -114,15 +117,22 @@ class IntegratedLensArea:
 
     def _draw_patch(self, patch: OverlayPatch) -> None:
         rect = patch.rect
-        self._draw_round_rect(rect, radius=8, fill="#fffdf7")
+        self.canvas.create_rectangle(
+            rect.left,
+            rect.top,
+            rect.right,
+            rect.bottom,
+            fill="#fffefa",
+            outline="#fffefa",
+        )
         self.canvas.create_text(
             rect.left + (rect.width // 2),
             rect.top + (rect.height // 2),
             text="\n".join(patch.lines),
-            fill="#161616",
+            fill="#050505",
             font=("Segoe UI Semibold", patch.font_size),
             justify="center",
-            width=max(1, rect.width - 8),
+            width=max(1, rect.width - 12),
         )
 
     def _draw_round_rect(self, rect: Rect, radius: int, fill: str) -> None:
@@ -154,6 +164,7 @@ class TranslatorLensApp:
         self.target_var = tk.StringVar(value=by_label(self.config.target_lang, allow_auto=False).label)
         self.positioning_var = tk.BooleanVar(value=True)
         self.status_var = tk.StringVar(value="Ready")
+        self._translation_ready_cache: dict[tuple[str, str], bool] = {}
         self._busy = False
         self._result_queue: Queue[tuple[str, object]] = Queue()
         self._capture_thread: threading.Thread | None = None
@@ -174,7 +185,7 @@ class TranslatorLensApp:
 
         controls = ttk.Frame(self.root, padding=10)
         controls.pack(side=tk.TOP, fill=tk.X)
-        controls.columnconfigure(8, weight=1)
+        controls.columnconfigure(9, weight=1)
 
         ttk.Label(controls, text="From").grid(row=0, column=0, sticky="w")
         self.source_combo = ttk.Combobox(
@@ -200,15 +211,16 @@ class TranslatorLensApp:
 
         ttk.Button(controls, text="Translate", command=self.translate_now).grid(row=0, column=4, padx=(0, 8))
         ttk.Button(controls, text="Clear", command=self.clear_overlay).grid(row=0, column=5, padx=(0, 8))
-        ttk.Button(controls, text="Install Model", command=self.install_model).grid(row=0, column=6, padx=(0, 8))
+        ttk.Button(controls, text="Install Translation Model", command=self.install_model).grid(row=0, column=6, padx=(0, 8))
+        ttk.Button(controls, text="Install OCR Data", command=self.install_ocr_data).grid(row=0, column=7, padx=(0, 8))
         ttk.Checkbutton(
             controls,
             text="Show Border",
             variable=self.positioning_var,
             command=self._toggle_positioning,
-        ).grid(row=0, column=7, padx=(0, 8))
+        ).grid(row=0, column=8, padx=(0, 8))
 
-        ttk.Label(controls, textvariable=self.status_var).grid(row=1, column=0, columnspan=9, sticky="we", pady=(10, 0))
+        ttk.Label(controls, textvariable=self.status_var).grid(row=1, column=0, columnspan=10, sticky="we", pady=(10, 0))
         self.lens = IntegratedLensArea(self.root)
         self.root.protocol("WM_DELETE_WINDOW", self.close)
 
@@ -223,30 +235,67 @@ class TranslatorLensApp:
             self.status_var.set("OCR not ready: run `uv sync` for RapidOCR or install Tesseract OCR.")
             return False
         ocr_warning = self._ocr_warning()
-        if ocr_warning and not self._has_rapid_ocr():
+        if ocr_warning and (self._requires_tesseract_for_selection() or not self._has_rapid_ocr()):
             self.status_var.set(ocr_warning)
             return False
-        if not self.translator.can_translate(
-            translator_code(self.source_var.get(), allow_auto=True),
-            translator_code(self.target_var.get(), allow_auto=False),
-        ):
-            self.status_var.set("Translation unavailable: check network access or click Install Model for offline Argos.")
+        if not self._can_translate_selected_pair():
+            self.status_var.set("Translation unavailable: check network access or click Install Translation Model for offline Argos.")
             return False
-        mode = "RapidOCR" if self._has_rapid_ocr() else "Tesseract OCR"
+        mode = self._ocr_mode_label()
         self.status_var.set(f"Ready with {mode}. Resize the capture area over text, then press Translate.")
         return True
 
     def _ocr_warning(self) -> str:
-        return missing_required_ocr_message(self.source_var.get(), installed_tesseract_languages())
+        return missing_required_ocr_message(self.source_var.get(), installed_tesseract_languages_cached())
+
+    def _can_translate_selected_pair(self) -> bool:
+        source = translator_code(self.source_var.get(), allow_auto=True)
+        target = translator_code(self.target_var.get(), allow_auto=False)
+        key = (source, target)
+        if key not in self._translation_ready_cache:
+            self._translation_ready_cache[key] = self.translator.can_translate(source, target)
+        return self._translation_ready_cache[key]
 
     def _ocr_lang_for_capture(self) -> str:
-        if self._has_rapid_ocr() and translator_code(self.source_var.get(), allow_auto=True) == "auto":
+        if (
+            self._has_rapid_ocr()
+            and not self._requires_tesseract_for_selection()
+            and translator_code(self.source_var.get(), allow_auto=True) == "auto"
+        ):
             return "auto"
-        return effective_tesseract_code(self.source_var.get(), installed_tesseract_languages())
+        return effective_tesseract_code(self.source_var.get(), installed_tesseract_languages_cached())
+
+    def _requires_tesseract_for_selection(self) -> bool:
+        return tesseract_code(self.source_var.get()) in {"jpn", "jpn_vert"}
+
+    def _ocr_mode_label(self) -> str:
+        if self._requires_tesseract_for_selection():
+            return "Tesseract OCR"
+        if self._has_rapid_ocr() and self._has_tesseract_ocr():
+            return "adaptive OCR"
+        if self._has_rapid_ocr():
+            return "RapidOCR"
+        return "Tesseract OCR"
 
     def _has_rapid_ocr(self) -> bool:
-        engines = getattr(self.ocr_engine, "engines", [self.ocr_engine])
-        return any(engine.__class__.__name__ == "RapidOcrEngine" for engine in engines)
+        """Check whether RapidOCR is available in the current OCR engine."""
+        # Direct instance check is more reliable than __class__.__name__
+        # string comparison, which breaks with class renaming or subclassing.
+        from translator_lens.ocr import RapidOcrEngine
+        if isinstance(self.ocr_engine, RapidOcrEngine):
+            return True
+        # For HybridOcrEngine, check the wrapped engines list.
+        if hasattr(self.ocr_engine, "engines"):
+            return any(isinstance(e, RapidOcrEngine) for e in self.ocr_engine.engines)  # type: ignore[attr-defined]
+        return False
+
+    def _has_tesseract_ocr(self) -> bool:
+        from translator_lens.ocr import PytesseractOcrEngine
+        if isinstance(self.ocr_engine, PytesseractOcrEngine):
+            return True
+        if hasattr(self.ocr_engine, "engines"):
+            return any(isinstance(e, PytesseractOcrEngine) for e in self.ocr_engine.engines)  # type: ignore[attr-defined]
+        return False
 
     def clear_overlay(self) -> None:
         self._last_result = None
@@ -296,7 +345,14 @@ class TranslatorLensApp:
                 orientation=ocr_orientation,
             )
         except Exception as exc:
-            self._result_queue.put(("error", exc))
+            # Handle common failure modes gracefully.
+            error_msg = str(exc)
+            if "screen lock" in error_msg.lower() or "locked" in error_msg.lower():
+                self._result_queue.put(("error", type(exc)("Screen is locked. Unlock and try again.")))
+            elif "mss" in error_msg.lower() or "capture" in error_msg.lower():
+                self._result_queue.put(("error", type(exc)("Screen capture failed. Ensure no fullscreen app is blocking access.")))
+            else:
+                self._result_queue.put(("error", exc))
         else:
             self._result_queue.put(("ok", result))
 
@@ -337,7 +393,25 @@ class TranslatorLensApp:
         except Exception as exc:
             self.status_var.set(f"Model install failed: {exc}")
         else:
+            self._translation_ready_cache.clear()
             self.status_var.set("Offline model installed for this language pair.")
+
+    def install_ocr_data(self) -> None:
+        lang = tesseract_code(self.source_var.get())
+        if lang not in {"jpn", "jpn_vert", "spa"}:
+            self.status_var.set("OCR data installer supports Spanish and Japanese source modes.")
+            return
+        try:
+            self.status_var.set(f"Installing OCR data {lang}.traineddata. This downloads once...")
+            self.root.update_idletasks()
+            path = install_tesseract_language_data(lang)
+            clear_tesseract_language_cache()
+            self.ocr_engine = build_default_ocr_engine()
+            self.pipeline.ocr = self.ocr_engine
+        except Exception as exc:
+            self.status_var.set(f"OCR data install failed: {exc}")
+        else:
+            self.status_var.set(f"OCR data installed: {path}")
 
     def close(self) -> None:
         save_config(

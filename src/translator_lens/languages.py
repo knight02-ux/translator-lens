@@ -127,4 +127,4 @@ def missing_required_ocr_message(label: str, installed_languages: set[str]) -> s
     if can_use_english_ocr_fallback(label) and "eng" in installed_languages:
         return ""
     required = required_traineddata(label)
-    return f"Missing OCR language: install {required}.traineddata into Tesseract tessdata."
+    return f"Missing OCR language: click Install OCR Data or install {required}.traineddata into Tesseract tessdata."

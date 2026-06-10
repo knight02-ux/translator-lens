@@ -61,6 +61,7 @@ def test_japanese_vertical_reports_required_ocr_data_when_missing() -> None:
 
     assert effective_tesseract_code("Japanese Vertical Manga", installed) == "jpn_vert"
     assert "jpn_vert.traineddata" in missing_required_ocr_message("Japanese Vertical Manga", installed)
+    assert "Install OCR Data" in missing_required_ocr_message("Japanese Vertical Manga", installed)
 
 
 def test_translator_code_from_ocr_code_normalizes_tesseract_and_ocr_codes() -> None:

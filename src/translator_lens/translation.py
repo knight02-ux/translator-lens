@@ -59,7 +59,19 @@ class ArgosTranslator:
         except ImportError as exc:
             raise TranslationUnavailableError("argostranslate is not installed. Run `uv sync` first.") from exc
 
-        package.update_package_index()
+        # Cache the package index to avoid repeated network requests.
+        # The index file is typically valid for hours; 1-hour TTL is a
+        # good balance between freshness and performance.
+        index_path = package.get_package_index_path()
+        stale = True
+        if index_path.exists():
+            try:
+                age = datetime.now(UTC).timestamp() - index_path.stat().st_mtime
+                stale = age > 3600  # 1 hour
+            except OSError:
+                stale = True
+        if stale:
+            package.update_package_index()
         available = package.get_available_packages()
         model = next(
             (
@@ -206,8 +218,10 @@ def _normalize_web_code(code: str, *, is_source: bool) -> str:
 
 def build_default_translator() -> ArgosTranslator | GoogleWebTranslator | HybridTranslator:
     translators: list[ArgosTranslator | GoogleWebTranslator] = []
-    translators.append(GoogleWebTranslator())
+    # Offline-first: Argos translator goes first so translation works
+    # without network access. GoogleWebTranslator is the fallback.
     translators.append(ArgosTranslator())
+    translators.append(GoogleWebTranslator())
     if len(translators) == 1:
         return translators[0]
     return HybridTranslator(translators)

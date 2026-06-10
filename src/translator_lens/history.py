@@ -46,10 +46,16 @@ class HistoryStore:
         self.limit = limit
 
     def append(self, entry: HistoryEntry) -> None:
+        self.append_many([entry])
+
+    def append_many(self, new_entries: list[HistoryEntry]) -> None:
         if self.limit == 0:
             return
+        new_entries = [entry for entry in new_entries if entry.source_text]
+        if not new_entries:
+            return
         entries = self.list_entries()
-        entries.append(entry)
+        entries.extend(new_entries)
         entries = entries[-self.limit :]
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.path.write_text(
